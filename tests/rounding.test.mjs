@@ -15,8 +15,22 @@ test('five sectors can miss their rounded total by two kilowatts and still recon
   assert.ok(gap <= sumTolerance(5));
 });
 
-test('a three-kilowatt sector gap is drift, not rounding', () => {
-  assert.ok(0.003 > sumTolerance(5));
+test('half-kilowatt sectors reconcile when each rounds up and the total rounds down', () => {
+  // Like build-data.mjs, add kilowatts first and convert the total once.
+  for (const [kilowatts, expected] of [[[0.5, 0.5, 3.5], 0.002], [[0.5, 28.5, 39.5, 39.5, 14.5], 0.003]]) {
+    const gap = Math.abs(sum(kilowatts.map((value) => round(value / 1000))) - round(sum(kilowatts) / 1000));
+    assert.equal(round(gap), expected);
+    assert.ok(gap <= sumTolerance(kilowatts.length));
+  }
+});
+
+test('a single part gets no allowance', () => {
+  assert.ok(0.001 > sumTolerance(1));
+});
+
+test('a gap beyond the worst rounding case is drift', () => {
+  assert.ok(0.004 > sumTolerance(5));
+  assert.ok(0.01 > sumTolerance(5));
 });
 
 test('rounding error in a degraded sum stays within the weighted bound', () => {

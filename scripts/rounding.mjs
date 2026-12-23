@@ -14,7 +14,9 @@ export function weightedTolerance(weights) {
 }
 
 // An unweighted sum of rounded figures differs from a rounded total by a whole
-// number of kilowatts, so the bound rounds down to one, ignoring exact ties.
+// number of kilowatts, so the bound rounds down to one. Exact half kilowatts
+// count in full: every part can round up while the total rounds down. A single
+// part rounds exactly as its total does.
 export function sumTolerance(count) {
-  return Math.floor(count / 2) / 1000 + FLOAT_NOISE_MW;
+  return (count > 1 ? Math.floor((count + 1) / 2) / 1000 : 0) + FLOAT_NOISE_MW;
 }
