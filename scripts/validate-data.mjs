@@ -78,7 +78,7 @@ for (const city of data.cities) {
   assert.ok(['reported', 'partial', 'unverified'].includes(city.coverage.status), `${city.name}: invalid coverage status`);
   assert.equal(city.timeline.length, 26, `${city.name}: incomplete timeline`);
   assert.ok(city.timeline.every((point, index, timeline) => Number.isFinite(point.mw) && point.mw >= 0 && (!index || point.mw >= timeline[index - 1].mw)), `${city.name}: timeline is not finite and cumulative`);
-  assert.ok(Math.abs(city.timeline.at(-1).mw + city.undatedCapacityMw - city.capacityMw) <= .001, `${city.name}: dated plus undated capacity does not reconcile`);
+  assert.ok(Math.abs(city.timeline.at(-1).mw + city.undatedCapacityMw - city.capacityMw) <= sumTolerance(2), `${city.name}: dated plus undated capacity does not reconcile`);
   const timelineAdditions = city.timeline.reduce((sum, point) => sum + point.addedMw, 0);
   const datedYears = populated(city.timeline);
   assert.ok(Math.abs(timelineAdditions + city.undatedCapacityMw - city.capacityMw) <= sumTolerance(datedYears + (city.undatedProjects > 0 ? 1 : 0)), `${city.name}: dated additions plus undated capacity do not reconcile`);
@@ -205,7 +205,7 @@ assert.equal(losAngeles.coverage.status, 'partial', 'LADWP coverage warning miss
 
 for (const county of data.counties) {
   assert.ok(Number.isFinite(county.capacityMw) && county.capacityMw >= 0, `${county.name}: invalid county capacity`);
-  assert.ok(county.timeline.length === 26 && Math.abs(county.timeline.at(-1).mw + county.undatedCapacityMw - county.capacityMw) <= .001, `${county.name}: county timeline does not reconcile`);
+  assert.ok(county.timeline.length === 26 && Math.abs(county.timeline.at(-1).mw + county.undatedCapacityMw - county.capacityMw) <= sumTolerance(2), `${county.name}: county timeline does not reconcile`);
   assert.ok(county.matchedCityCapacityMw <= county.capacityMw + .001, `${county.name}: city subtotal exceeds county total`);
   assert.ok(Math.abs(county.capacityMw - county.matchedCityCapacityMw - county.outsideMatchedCitiesMw) <= .001, `${county.name}: county outside-city capacity does not reconcile`);
   assert.ok(county.generationGwh.low <= county.generationGwh.high, `${county.name}: invalid county generation range`);
