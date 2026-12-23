@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { roundingTolerance } from './rounding.mjs';
+import { sumTolerance, weightedTolerance } from './rounding.mjs';
 
 const data = JSON.parse(readFileSync(resolve(import.meta.dirname, '../public/data/cities.json'), 'utf8'));
 const boundaries = JSON.parse(readFileSync(resolve(import.meta.dirname, '../public/data/boundaries.json'), 'utf8'));
@@ -77,7 +77,8 @@ for (const city of data.cities) {
   assert.ok(city.timeline.every((point, index, timeline) => Number.isFinite(point.mw) && point.mw >= 0 && (!index || point.mw >= timeline[index - 1].mw)), `${city.name}: timeline is not finite and cumulative`);
   assert.ok(Math.abs(city.timeline.at(-1).mw + city.undatedCapacityMw - city.capacityMw) <= .001, `${city.name}: dated plus undated capacity does not reconcile`);
   const timelineAdditions = city.timeline.reduce((sum, point) => sum + point.addedMw, 0);
-  assert.ok(Math.abs(timelineAdditions + city.undatedCapacityMw - city.capacityMw) <= .0051, `${city.name}: dated additions plus undated capacity do not reconcile`);
+  const datedYears = city.timeline.filter((point) => point.projects > 0).length;
+  assert.ok(Math.abs(timelineAdditions + city.undatedCapacityMw - city.capacityMw) <= sumTolerance(datedYears + 1), `${city.name}: dated additions plus undated capacity do not reconcile`);
   assert.ok(city.generationGwh.low <= city.generationGwh.high, `${city.name}: invalid generation range`);
   if (city.climateZone) assert.ok(city.climateZone >= 1 && city.climateZone <= 16, `${city.name}: invalid climate zone`);
   else {
@@ -104,18 +105,20 @@ for (const city of data.cities) {
   }
   const sectorCapacity = Object.values(city.sectors).reduce((sum, sector) => sum + sector.mw, 0);
   const sectorProjects = Object.values(city.sectors).reduce((sum, sector) => sum + sector.projects, 0);
-  assert.ok(Math.abs(sectorCapacity - city.capacityMw) <= roundingTolerance(Object.keys(city.sectors).map(() => 1)), `${city.name}: sector capacity does not reconcile`);
+  assert.ok(Math.abs(sectorCapacity - city.capacityMw) <= sumTolerance(Object.keys(city.sectors).length), `${city.name}: sector capacity does not reconcile`);
   assert.equal(sectorProjects, city.projects, `${city.name}: sector sites do not reconcile`);
   const expectedAverage = city.projects ? city.capacityMw * 1000 / city.projects : 0;
   assert.ok(Math.abs(expectedAverage - city.averageSystemKw) <= (city.projects ? .5 / city.projects : 0) + .051, `${city.name}: average system arithmetic drift`);
   const latestYear = city.timeline.at(-1).year;
   const degradation = city.timeline.map((point) => 0.995 ** Math.max(0, latestYear - point.year));
   const undatedDegradation = 0.995 ** (latestYear - 2001);
+  const activeWeights = degradation.filter((_, index) => city.timeline[index].projects > 0);
+  const undatedWeight = (weight) => city.undatedCapacityMw > 0 ? [weight] : [];
   const expectedDatedEffective = city.timeline.reduce((sum, point, index) => sum + point.addedMw * degradation[index], 0);
   const expectedLowEffective = expectedDatedEffective + city.undatedCapacityMw * undatedDegradation;
   const expectedHighEffective = expectedDatedEffective + city.undatedCapacityMw;
-  assert.ok(Math.abs(expectedLowEffective - city.effectiveCapacityRangeMw.low) <= roundingTolerance([...degradation, undatedDegradation]), `${city.name}: low degradation arithmetic drift`);
-  assert.ok(Math.abs(expectedHighEffective - city.effectiveCapacityRangeMw.high) <= roundingTolerance([...degradation, 1]), `${city.name}: high degradation arithmetic drift`);
+  assert.ok(Math.abs(expectedLowEffective - city.effectiveCapacityRangeMw.low) <= weightedTolerance([...activeWeights, ...undatedWeight(undatedDegradation)]), `${city.name}: low degradation arithmetic drift`);
+  assert.ok(Math.abs(expectedHighEffective - city.effectiveCapacityRangeMw.high) <= weightedTolerance([...activeWeights, ...undatedWeight(1)]), `${city.name}: high degradation arithmetic drift`);
   const expectedLow = city.effectiveCapacityRangeMw.low * city.yieldRange[0] / 1000;
   assert.ok(Math.abs(expectedLow - city.generationGwh.low) <= .11, `${city.name}: generation arithmetic drift`);
   const expectedHigh = city.effectiveCapacityRangeMw.high * city.yieldRange[1] / 1000;
@@ -213,7 +216,7 @@ for (const county of data.counties) {
   assert.ok(Math.abs(countyHighGeneration - county.generationGwh.high) <= .2, `${county.name}: high county generation arithmetic drift`);
   const countySectorCapacity = Object.values(county.sectors).reduce((sum, sector) => sum + sector.mw, 0);
   const countySectorProjects = Object.values(county.sectors).reduce((sum, sector) => sum + sector.projects, 0);
-  assert.ok(Math.abs(countySectorCapacity - county.capacityMw) <= roundingTolerance(Object.keys(county.sectors).map(() => 1)), `${county.name}: sector capacity does not reconcile`);
+  assert.ok(Math.abs(countySectorCapacity - county.capacityMw) <= sumTolerance(Object.keys(county.sectors).length), `${county.name}: sector capacity does not reconcile`);
   assert.equal(countySectorProjects, county.projects, `${county.name}: sector projects do not reconcile`);
   assert.equal(county.allUtilityBenchmark.year, 2024, `${county.name}: unexpected CEC benchmark year`);
   assert.ok(Number.isFinite(county.allUtilityBenchmark.capacityMwAc) && county.allUtilityBenchmark.capacityMwAc >= 0, `${county.name}: invalid CEC benchmark capacity`);

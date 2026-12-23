@@ -3,22 +3,31 @@
 
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { roundingTolerance } from '../scripts/rounding.mjs';
+import { sumTolerance, weightedTolerance } from '../scripts/rounding.mjs';
 
 const round = (value) => Number(value.toFixed(3));
+const sum = (values) => values.reduce((total, value) => total + value, 0);
 
-test('five sectors that each round down still reconcile with their rounded total', () => {
-  const sectors = [0.00049, 0.00049, 0.00049, 0.00049, 0.00049];
-  const gap = Math.abs(sectors.map(round).reduce((a, b) => a + b, 0) - round(sectors.reduce((a, b) => a + b, 0)));
-  assert.ok(gap >= 0.002);
-  assert.ok(gap <= roundingTolerance([1, 1, 1, 1, 1]));
+test('five sectors can miss their rounded total by two kilowatts and still reconcile', () => {
+  const sectors = [100.00049, 20.00049, 3.00049, 0.40049, 0.05049];
+  const gap = Math.abs(sum(sectors.map(round)) - round(sum(sectors)));
+  assert.ok(gap > 0.0019);
+  assert.ok(gap <= sumTolerance(5));
 });
 
-test('a gap larger than rounding can explain is rejected', () => {
-  assert.ok(0.0031 > roundingTolerance([1, 1, 1, 1, 1]));
+test('a three-kilowatt sector gap is drift, not rounding', () => {
+  assert.ok(0.003 > sumTolerance(5));
 });
 
-test('degraded years contribute less rounding error than undegraded ones', () => {
-  assert.ok(roundingTolerance([0.5, 0.5]) < roundingTolerance([1, 1]));
-  assert.ok(Math.abs(roundingTolerance([0.5, 0.5]) - 0.001) < 1e-8);
+test('rounding error in a degraded sum stays within the weighted bound', () => {
+  const weights = Array.from({ length: 20 }, (_, index) => 0.995 ** index);
+  const added = weights.map(() => 1.00049);
+  const degraded = (values) => sum(values.map((value, index) => value * weights[index]));
+  const gap = Math.abs(degraded(added.map(round)) - round(degraded(added)));
+  assert.ok(gap > 0.005, 'the old fixed limit rejected this');
+  assert.ok(gap <= weightedTolerance(weights));
+});
+
+test('a city without projects gets no allowance beyond its own rounded total', () => {
+  assert.ok(weightedTolerance([]) < 0.00051);
 });
