@@ -6,6 +6,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { execFileSync, spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import { resolve } from 'node:path';
+import { releaseYear } from './release-year.mjs';
 import { requiredSourcePath } from './source-path.mjs';
 import { decodeXml, positiveWorksheetValue } from './xml.mjs';
 import { pouByCity, applyPouCapacity, trimStateSuffix } from './pou-attribution.mjs';
@@ -26,7 +27,7 @@ const cecCountyBenchmark = JSON.parse(readFileSync(resolve(projectRoot, 'data/ce
 const pouInputs = JSON.parse(readFileSync(resolve(projectRoot, 'data/pou-inputs.json'), 'utf8'));
 const pouAttribution = JSON.parse(readFileSync(resolve(projectRoot, 'data/pou-attribution.json'), 'utf8'));
 let dataThrough = process.env.DATA_THROUGH || '';
-const currentYear = Number(process.env.DATA_YEAR || 2026);
+let currentYear;
 const countyNames = new Map();
 
 function parseCsv(line) {
@@ -362,6 +363,8 @@ const countyAggregates = new Map([...countyNames].map(([countyKey, name]) => [co
 const uniqueCities = new Map([...cities.values()].map((city) => [city.id, city]));
 const entries = await zipEntries();
 if (!dataThrough) dataThrough = inferDataThrough(entries);
+// The timeline ends in the year of the release, so a new year needs no edit here.
+currentYear = releaseYear(dataThrough);
 const UNRESOLVED_COUNTY_CEILING = 0.005;
 const dropped = { projects: 0, capacityKw: 0, serviceCities: new Set(), countyProjects: 0, countyCapacityKw: 0, serviceCounties: new Set() };
 // Readers mutate shared aggregates; preserve ordering and keep memory bounded.
