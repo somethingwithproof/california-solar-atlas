@@ -5,6 +5,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { roundingTolerance } from './rounding.mjs';
 
 const data = JSON.parse(readFileSync(resolve(import.meta.dirname, '../public/data/cities.json'), 'utf8'));
 const boundaries = JSON.parse(readFileSync(resolve(import.meta.dirname, '../public/data/boundaries.json'), 'utf8'));
@@ -103,15 +104,18 @@ for (const city of data.cities) {
   }
   const sectorCapacity = Object.values(city.sectors).reduce((sum, sector) => sum + sector.mw, 0);
   const sectorProjects = Object.values(city.sectors).reduce((sum, sector) => sum + sector.projects, 0);
-  assert.ok(Math.abs(sectorCapacity - city.capacityMw) <= .002, `${city.name}: sector capacity does not reconcile`);
+  assert.ok(Math.abs(sectorCapacity - city.capacityMw) <= roundingTolerance(Object.keys(city.sectors).map(() => 1)), `${city.name}: sector capacity does not reconcile`);
   assert.equal(sectorProjects, city.projects, `${city.name}: sector sites do not reconcile`);
   const expectedAverage = city.projects ? city.capacityMw * 1000 / city.projects : 0;
   assert.ok(Math.abs(expectedAverage - city.averageSystemKw) <= (city.projects ? .5 / city.projects : 0) + .051, `${city.name}: average system arithmetic drift`);
-  const expectedDatedEffective = city.timeline.reduce((sum, point) => sum + point.addedMw * (0.995 ** Math.max(0, city.timeline.at(-1).year - point.year)), 0);
-  const expectedLowEffective = expectedDatedEffective + city.undatedCapacityMw * (0.995 ** (city.timeline.at(-1).year - 2001));
+  const latestYear = city.timeline.at(-1).year;
+  const degradation = city.timeline.map((point) => 0.995 ** Math.max(0, latestYear - point.year));
+  const undatedDegradation = 0.995 ** (latestYear - 2001);
+  const expectedDatedEffective = city.timeline.reduce((sum, point, index) => sum + point.addedMw * degradation[index], 0);
+  const expectedLowEffective = expectedDatedEffective + city.undatedCapacityMw * undatedDegradation;
   const expectedHighEffective = expectedDatedEffective + city.undatedCapacityMw;
-  assert.ok(Math.abs(expectedLowEffective - city.effectiveCapacityRangeMw.low) <= .005, `${city.name}: low degradation arithmetic drift`);
-  assert.ok(Math.abs(expectedHighEffective - city.effectiveCapacityRangeMw.high) <= .005, `${city.name}: high degradation arithmetic drift`);
+  assert.ok(Math.abs(expectedLowEffective - city.effectiveCapacityRangeMw.low) <= roundingTolerance([...degradation, undatedDegradation]), `${city.name}: low degradation arithmetic drift`);
+  assert.ok(Math.abs(expectedHighEffective - city.effectiveCapacityRangeMw.high) <= roundingTolerance([...degradation, 1]), `${city.name}: high degradation arithmetic drift`);
   const expectedLow = city.effectiveCapacityRangeMw.low * city.yieldRange[0] / 1000;
   assert.ok(Math.abs(expectedLow - city.generationGwh.low) <= .11, `${city.name}: generation arithmetic drift`);
   const expectedHigh = city.effectiveCapacityRangeMw.high * city.yieldRange[1] / 1000;
@@ -209,7 +213,7 @@ for (const county of data.counties) {
   assert.ok(Math.abs(countyHighGeneration - county.generationGwh.high) <= .2, `${county.name}: high county generation arithmetic drift`);
   const countySectorCapacity = Object.values(county.sectors).reduce((sum, sector) => sum + sector.mw, 0);
   const countySectorProjects = Object.values(county.sectors).reduce((sum, sector) => sum + sector.projects, 0);
-  assert.ok(Math.abs(countySectorCapacity - county.capacityMw) <= .002, `${county.name}: sector capacity does not reconcile`);
+  assert.ok(Math.abs(countySectorCapacity - county.capacityMw) <= roundingTolerance(Object.keys(county.sectors).map(() => 1)), `${county.name}: sector capacity does not reconcile`);
   assert.equal(countySectorProjects, county.projects, `${county.name}: sector projects do not reconcile`);
   assert.equal(county.allUtilityBenchmark.year, 2024, `${county.name}: unexpected CEC benchmark year`);
   assert.ok(Number.isFinite(county.allUtilityBenchmark.capacityMwAc) && county.allUtilityBenchmark.capacityMwAc >= 0, `${county.name}: invalid CEC benchmark capacity`);
